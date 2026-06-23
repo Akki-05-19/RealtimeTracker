@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="QuantEdge is a low-latency, high-frequency real-time financial market tracking dashboard featuring live order books, scrolling trade ticks, and advanced candlestick charting.">
+  <title>QuantEdge // Real-Time Market Tracker</title>
+  
+  <!-- CSS Stylesheets -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+  
+  <!-- Google Fonts (Outfit & JetBrains Mono for pricing/numbers) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- TradingView Lightweight Charts CDN -->
+  <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+  
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  
+  <!-- Inline Script to prevent theme FOUC -->
+  <meta name="color-scheme" content="dark light">
+  <script>
+    {
+      const colorScheme = localStorage.getItem("color-scheme") || "dark";
+      document.documentElement.setAttribute("data-theme", colorScheme);
+      document.querySelector('meta[name="color-scheme"]').content = colorScheme === "dark" ? "dark" : "light";
+    }
+  </script>
+</head>
+<body class="loading">
+  
+  <!-- App Container -->
+  <div class="app-wrapper">
+    
+    <!-- Top Navigation Header -->
+    <header class="app-header">
+      <div class="header-logo">
+        <div class="logo-icon">
+          <i data-lucide="trending-up" class="neon-glow"></i>
+        </div>
+        <h1 class="logo-title">Quant<span>Edge</span></h1>
+        <span class="badge badge-live">LIVE</span>
+      </div>
+      
+      <!-- Global Market Summary Ticker -->
+      <div class="global-summary-bar" aria-label="Global Market Stats">
+        <div class="glob-stat">
+          <span class="lbl">Global Cap:</span>
+          <span id="glob-cap" class="val">--</span>
+        </div>
+        <div class="glob-stat">
+          <span class="lbl">24h Vol:</span>
+          <span id="glob-vol" class="val">--</span>
+        </div>
+        <div class="glob-stat">
+          <span class="lbl">BTC Dom:</span>
+          <span id="glob-dom" class="val">--%</span>
+        </div>
+      </div>
+      
+      <!-- Middle Controls (Tick rate speed controller) -->
+      <div class="header-settings">
+        <div class="setting-item">
+          <label for="speed-slider" class="setting-label">
+            <i data-lucide="zap" size="14"></i> Update Tick: <span id="speed-display">200ms</span>
+          </label>
+          <input type="range" id="speed-slider" min="50" max="2000" step="50" value="200" class="speed-slider">
+        </div>
+      </div>
+      
+      <!-- Right Status Bar -->
+      <div class="header-status">
+        <div class="metric-chip">
+          <span class="metric-lbl">Ping</span>
+          <span id="stat-ping" class="metric-val">-- ms</span>
+        </div>
+        <div class="metric-chip">
+          <span class="metric-lbl">Event Rate</span>
+          <span id="stat-rate" class="metric-val">-- Hz</span>
+        </div>
+        
+        <div id="connection-badge" class="connection-status status-connecting">
+          <span class="status-dot"></span>
+          <span id="connection-text" class="status-txt">Connecting</span>
+        </div>
+        
+        <!-- Toggle button group -->
+        <div class="header-actions">
+          <button id="alert-permission-btn" class="icon-btn" title="Enable Desktop Notifications">
+            <i data-lucide="bell-off"></i>
+          </button>
+          <button id="theme-toggle-btn" class="icon-btn" title="Toggle Theme">
+            <i data-lucide="sun"></i>
+          </button>
+          <div class="auth-control">
+            <button id="auth-state-btn" class="btn btn-auth">
+              <i data-lucide="user"></i> <span id="auth-state-text">Sign In</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+    
+    <!-- Main Dashboard Grid Layout -->
+    <main class="dashboard-grid">
+      
+      <!-- Left Panel: Watchlist, Search, Alert Builder -->
+      <section class="grid-panel sidebar-left" aria-label="Watchlist and Alerts">
+        
+        <!-- Ticker Search -->
+        <div class="panel-header search-header">
+          <div class="search-box">
+            <i data-lucide="search" class="search-icon"></i>
+            <input type="text" id="symbol-search" placeholder="Search markets..." autocomplete="off">
+          </div>
+        </div>
+        
+        <!-- Watchlist Container -->
+        <div class="panel-content watchlist-section scrollable">
+          <div class="section-title-bar">
+            <h2>Watchlist</h2>
+            <span id="watchlist-count" class="badge">8 Assets</span>
+          </div>
+          <div id="watchlist-container" class="watchlist-list">
+            <div class="shimmer-placeholder"></div>
+            <div class="shimmer-placeholder"></div>
+            <div class="shimmer-placeholder"></div>
+          </div>
+        </div>
+        
+        <!-- Alert Builder Widget -->
+        <div class="panel-footer alert-widget">
+          <div class="section-title-bar">
+            <h2>Price Alerts</h2>
+          </div>
+          
+          <form id="alert-form" class="alert-form">
+            <div class="input-group">
+              <select id="alert-type" class="alert-select" aria-label="Alert Type">
+                <option value="above">Price Goes Above (&ge;)</option>
+                <option value="below">Price Goes Below (&le;)</option>
+              </select>
+            </div>
+            <div class="input-row">
+              <div class="input-symbol-prefix">
+                <span id="alert-symbol-label">BTC/USD</span>
+              </div>
+              <input type="number" id="alert-value" class="alert-input" placeholder="0.00" step="any" required>
+              <button type="submit" id="create-alert-btn" class="btn btn-primary">Set</button>
+            </div>
+          </form>
+          
+          <!-- Active Alerts List -->
+          <div class="active-alerts-container scrollable">
+            <div class="alerts-list-header">Active Alerts</div>
+            <div id="active-alerts-list" class="active-alerts-list">
+              <div class="no-alerts">Sign in to sync alerts</div>
+            </div>
+          </div>
+        </div>
+      </section>
+      
+      <!-- Center Panel: Active Asset Info, Chart & Trades Feed OR Portfolio Manager -->
+      <section class="grid-panel main-center" aria-label="Market Dashboard and Portfolio Manager">
+        
+        <!-- View Toggle Tab Bar -->
+        <div class="view-toggle-bar">
+          <button id="view-tab-market" class="view-tab active">
+            <i data-lucide="line-chart"></i> Market Dashboard
+          </button>
+          <button id="view-tab-portfolio" class="view-tab" disabled title="Sign in to unlock portfolio tracking">
+            <i data-lucide="briefcase"></i> My Portfolio <span class="lock-indicator"><i data-lucide="lock" size="10"></i></span>
+          </button>
+        </div>
+        
+        <!-- MARKET DASHBOARD VIEW CONTAINER -->
+        <div id="market-view-content" class="view-content-wrapper">
+          <!-- Active Asset Header -->
+          <div id="active-asset-header" class="active-asset-header">
+            <div class="asset-meta">
+              <div id="active-asset-badge" class="asset-badge">BTC</div>
+              <div>
+                <h2 id="active-asset-name">Bitcoin</h2>
+                <span id="active-asset-symbol" class="asset-symbol">BTC/USD</span>
+              </div>
+            </div>
+            <div class="asset-pricing">
+              <div id="active-asset-price" class="asset-price price-up">--</div>
+              <div class="price-stats">
+                <span id="active-asset-change-val" class="price-change-val up">--</span>
+                <span id="active-asset-change-pct" class="price-change-pct up">(--%)</span>
+              </div>
+            </div>
+            <div class="asset-stats-grid">
+              <div class="stat-box">
+                <span class="stat-lbl">24h High</span>
+                <span id="active-asset-high" class="stat-val">--</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-lbl">24h Low</span>
+                <span id="active-asset-low" class="stat-val">--</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-lbl">24h Volume</span>
+                <span id="active-asset-volume" class="stat-val">--</span>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Interactive Chart Widget -->
+          <div class="chart-panel">
+            <div class="chart-toolbar">
+              <div class="toolbar-tabs">
+                <button id="chart-tab-candle" class="tab-btn active">
+                  <i data-lucide="candlestick-chart"></i> Candles
+                </button>
+                <button id="chart-tab-line" class="tab-btn">
+                  <i data-lucide="line-chart"></i> Line
+                </button>
+              </div>
+              
+              <!-- Timeframe toggles -->
+              <div class="timeframe-toggles">
+                <button class="tf-btn active" data-tf="1H">1H</button>
+                <button class="tf-btn" data-tf="24H">24H</button>
+                <button class="tf-btn" data-tf="7D">7D</button>
+                <button class="tf-btn" data-tf="30D">30D</button>
+              </div>
+              
+              <div class="chart-legend">
+                <span class="legend-dot"></span> Live updates
+              </div>
+            </div>
+            <div id="chart-container" class="chart-container">
+              <!-- Lightweight Chart elements injected here -->
+            </div>
+          </div>
+          
+          <!-- Recent Trades Ticker -->
+          <div class="trades-panel">
+            <div class="section-title-bar">
+              <h2>Recent Trades</h2>
+              <div class="trades-legend">
+                <span class="leg-buy"><span class="marker"></span> Buy</span>
+                <span class="leg-sell"><span class="marker"></span> Sell</span>
+              </div>
+            </div>
+            <div class="trades-table-container scrollable">
+              <table id="trades-table" class="trades-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th class="text-right">Price</th>
+                    <th class="text-right">Size</th>
+                    <th class="text-center">Side</th>
+                  </tr>
+                </thead>
+                <tbody id="trades-body">
+                  <tr class="placeholder-row"><td colspan="4">Waiting for market trades...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        
+        <!-- MY PORTFOLIO VIEW CONTAINER -->
+        <div id="portfolio-view-content" class="view-content-wrapper hidden scrollable">
+          <div class="portfolio-dashboard">
+            
+            <!-- Real-time portfolio totals -->
+            <div class="portfolio-summary-row">
+              <div class="summary-card">
+                <span class="lbl">Portfolio Net Value</span>
+                <span id="port-total-val" class="val font-mono">$0.00</span>
+                <div class="micro-note">Updates in real-time</div>
+              </div>
+              <div class="summary-card">
+                <span class="lbl">Total Profit / Loss</span>
+                <span id="port-total-pnl" class="val font-mono">$0.00</span>
+                <span id="port-total-pnl-pct" class="change font-mono">(0.00%)</span>
+              </div>
+              <div class="summary-card add-asset-card">
+                <div class="alerts-list-header">Record Transaction</div>
+                <form id="portfolio-add-form" class="portfolio-add-form">
+                  <div class="form-row">
+                    <select id="port-symbol" required aria-label="Asset symbol select">
+                      <option value="">Select Coin</option>
+                      <option value="BTC/USD">BTC/USD</option>
+                      <option value="ETH/USD">ETH/USD</option>
+                      <option value="SOL/USD">SOL/USD</option>
+                      <option value="AAPL">AAPL</option>
+                      <option value="TSLA">TSLA</option>
+                      <option value="NVDA">NVDA</option>
+                      <option value="MSFT">MSFT</option>
+                      <option value="AMZN">AMZN</option>
+                    </select>
+                    <input type="number" id="port-qty" placeholder="Quantity" step="any" required>
+                    <input type="number" id="port-price" placeholder="Buy Price" step="any" required>
+                    <button type="submit" class="btn btn-primary btn-sm">Add</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+            
+            <!-- Assets list table -->
+            <div class="portfolio-list-section">
+              <div class="section-title-bar">
+                <h2>Asset Distributions</h2>
+              </div>
+              <div class="portfolio-table-container">
+                <table class="portfolio-table">
+                  <thead>
+                    <tr>
+                      <th>Asset</th>
+                      <th class="text-right">Balance</th>
+                      <th class="text-right">Avg Cost</th>
+                      <th class="text-right">Current Price</th>
+                      <th class="text-right">Total Cost</th>
+                      <th class="text-right">Holdings Value</th>
+                      <th class="text-right">Unrealized P&amp;L</th>
+                      <th class="text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="portfolio-list-body">
+                    <tr><td colspan="8" class="text-center text-muted">No portfolio holdings recorded</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            
+          </div>
+        </div>
+        
+      </section>
+      
+      <!-- Right Panel: Order Book and System Stats -->
+      <section class="grid-panel sidebar-right" aria-label="Order Book and System Stats">
+        
+        <!-- Order Book Widget -->
+        <div class="orderbook-panel scrollable">
+          <div class="section-title-bar">
+            <h2>Order Book</h2>
+          </div>
+          
+          <div class="orderbook-headers">
+            <span>Price</span>
+            <span class="text-right">Size</span>
+            <span class="text-right">Depth</span>
+          </div>
+          
+          <div class="asks-container">
+            <div id="orderbook-asks" class="orderbook-list asks-list"></div>
+          </div>
+          
+          <!-- Mid Price & Spread -->
+          <div class="mid-price-indicator">
+            <div class="mid-row">
+              <span id="ob-mid-price" class="mid-price">--</span>
+              <span id="ob-mid-direction" class="mid-arrow"><i data-lucide="minus"></i></span>
+            </div>
+            <div class="spread-row">
+              <span>Spread: <strong id="ob-spread">--</strong></span>
+              <span id="ob-spread-pct">--%</span>
+            </div>
+          </div>
+          
+          <div class="bids-container">
+            <div id="orderbook-bids" class="orderbook-list bids-list"></div>
+          </div>
+        </div>
+        
+        <!-- Performance Monitor Widget -->
+        <div class="perf-panel">
+          <div class="section-title-bar">
+            <h2>System Health</h2>
+          </div>
+          
+          <div class="perf-metrics-grid">
+            <div class="perf-card">
+              <span class="perf-lbl">Client Render</span>
+              <div class="perf-val-container">
+                <span id="perf-fps" class="perf-val">--</span>
+                <span class="perf-unit">FPS</span>
+              </div>
+              <div class="progress-bar-micro"><div id="fps-bar" class="progress-fill" style="width: 0%"></div></div>
+            </div>
+            <div class="perf-card">
+              <span class="perf-lbl">Stream Latency</span>
+              <div class="perf-val-container">
+                <span id="perf-latency" class="perf-val">--</span>
+                <span class="perf-unit">ms</span>
+              </div>
+              <div class="progress-bar-micro"><div id="latency-bar" class="progress-fill" style="width: 0%"></div></div>
+            </div>
+          </div>
+          
+          <div class="perf-details">
+            <div class="perf-row">
+              <span>Connection:</span>
+              <span id="perf-conntype" class="success-text">Server-Sent Events</span>
+            </div>
+            <div class="perf-row">
+              <span>Buffer Status:</span>
+              <span id="perf-buffer" class="success-text">Optimal (0 drop)</span>
+            </div>
+            <div class="perf-row font-mono">
+              <span>Ticks Received:</span>
+              <span id="perf-eventcount">0</span>
+            </div>
+          </div>
+        </div>
+      </section>
+      
+    </main>
+  </div>
+  
+  <!-- CONNECTION INTERRUPT OVERLAY -->
+  <div id="connection-lost-overlay" class="connection-lost-overlay hidden">
+    <div class="overlay-card">
+      <div class="spinner"></div>
+      <h2>Connection Interrupt</h2>
+      <p>SSE socket channel disconnected unexpectedly.</p>
+      <p id="reconnect-attempt-txt" class="sub-txt">Attempting to reconnect (try 1/5)...</p>
+    </div>
+  </div>
+  
+  <!-- USER AUTHENTICATION DIALOG -->
+  <dialog id="auth-dialog" class="auth-dialog-modal">
+    <div class="auth-card">
+      <button class="dialog-close-btn" id="close-auth-dialog-btn"><i data-lucide="x"></i></button>
+      <div class="auth-tabs">
+        <button id="auth-tab-login" class="auth-tab-btn active">Sign In</button>
+        <button id="auth-tab-register" class="auth-tab-btn">Register</button>
+      </div>
+      
+      <!-- Login Form -->
+      <form id="login-form" class="auth-form">
+        <h2>Welcome back</h2>
+        <p>Access your synced alerts and assets portfolio.</p>
+        <div class="form-group">
+          <label for="login-username">Username</label>
+          <input type="text" id="login-username" placeholder="Enter username" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" placeholder="••••••••" required autocomplete="current-password">
+        </div>
+        <div id="login-error" class="error-msg hidden">Invalid login credentials</div>
+        <button type="submit" class="btn btn-primary btn-block">Sign In</button>
+      </form>
+      
+      <!-- Register Form -->
+      <form id="register-form" class="auth-form hidden">
+        <h2>Create Account</h2>
+        <p>Start tracking assets and sync targets across sessions.</p>
+        <div class="form-group">
+          <label for="reg-username">Username</label>
+          <input type="text" id="reg-username" placeholder="Choose username" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="reg-password">Password</label>
+          <input type="password" id="reg-password" placeholder="At least 6 characters" required autocomplete="new-password">
+        </div>
+        <div id="register-error" class="error-msg hidden">Username already exists</div>
+        <button type="submit" class="btn btn-primary btn-block">Create Account</button>
+      </form>
+    </div>
+  </dialog>
+  
+  <!-- Toasts overlay for alert fires -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  
+  <!-- Main Script -->
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
